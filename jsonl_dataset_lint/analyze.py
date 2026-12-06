@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .dedup import DupReport, LeakageReport, find_duplicates, find_leakage
+from .dedup import (
+    DupReport,
+    LeakageReport,
+    find_duplicates,
+    find_exact_duplicates,
+    find_leakage,
+)
 from .issues import Issue
 from .reader import RawRecord, read_dataset
 from .schemas import ParsedRecord, parse_record
@@ -140,7 +146,7 @@ def analyze_file(path: str, options: AnalysisOptions | None = None) -> FileAnaly
             num_perm=options.num_perm,
         )
     else:
-        analysis.duplicates = find_duplicates(items, threshold=1.0, num_perm=options.num_perm)
+        analysis.duplicates = find_exact_duplicates(items)
 
     analysis.lengths = summarize_lengths([text for _, text in items])
     return analysis

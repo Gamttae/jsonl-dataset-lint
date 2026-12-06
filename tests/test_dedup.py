@@ -7,6 +7,7 @@ from jsonl_dataset_lint.dedup import (
     Signatures,
     band_keys,
     find_duplicates,
+    find_exact_duplicates,
     find_leakage,
     jaccard_estimate,
     minhash_signature,
@@ -142,6 +143,16 @@ def test_duplicates_skip_blank_text():
 
 def test_duplicates_single_item():
     assert find_duplicates([(0, "only one")]).exact_groups == []
+
+
+def test_find_exact_duplicates_only():
+    report = find_exact_duplicates([(0, "same"), (1, "same"), (2, "other")])
+    assert len(report.exact_groups) == 1
+    assert report.near_groups == []
+
+
+def test_find_exact_duplicates_skips_blank():
+    assert find_exact_duplicates([(0, " "), (1, "")]).exact_groups == []
 
 
 def test_invalid_threshold():

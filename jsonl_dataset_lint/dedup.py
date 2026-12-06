@@ -152,6 +152,22 @@ class Signatures:
         return pairs
 
 
+def find_exact_duplicates(items: list[tuple[int, str]]) -> DupReport:
+    """Exact duplicates only; no MinHash signatures are built."""
+    by_hash: dict[str, list[int]] = {}
+    for index, text in items:
+        if not normalize_text(text):
+            continue
+        by_hash.setdefault(text_digest(text), []).append(index)
+    exact_groups = [
+        DupGroup(sorted(indices), similarity=1.0)
+        for indices in by_hash.values()
+        if len(indices) > 1
+    ]
+    exact_groups.sort(key=lambda group: group.indices[0])
+    return DupReport(exact_groups=exact_groups)
+
+
 def find_duplicates(
     items: list[tuple[int, str]],
     *,
@@ -164,21 +180,14 @@ def find_duplicates(
     if not (0.0 < threshold <= 1.0):
         raise ValueError("near-duplicate threshold must be in (0, 1]")
 
-    by_hash: dict[str, list[int]] = {}
-    for index, text in items:
-        if not normalize_text(text):
-            continue
-        by_hash.setdefault(text_digest(text), []).append(index)
-    exact_groups = [
-        DupGroup(sorted(indices), similarity=1.0)
-        for indices in by_hash.values()
-        if len(indices) > 1
-    ]
-    exact_groups.sort(key=lambda g: g.indices[0])
-
-    report = DupReport(exact_groups=exact_groups)
+    report = find_exact_duplicates(items)
     if len(items) < 2:
         return report
+
+    by_hash: dict[str, list[int]] = {}
+    for index, text in items:
+        if normalize_text(text):
+            by_hash.setdefault(text_digest(text), []).append(index)
 
     signatures = Signatures(items, shingle_size=shingle_size, num_perm=num_perm, seed=seed)
     same_exact = {index: root for root in by_hash.values() for index in root}
