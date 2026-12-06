@@ -9,7 +9,7 @@ No dependencies, no API key, no network. Python 3.9+.
 
 ```console
 $ jsonl-dataset-lint examples/train.jsonl --val examples/val.jsonl --check
-jsonl-dataset-lint 0.1.0
+jsonl-dataset-lint 0.1.1
 
 Datasets
   dataset          records  valid  invalid  schemas
@@ -130,6 +130,41 @@ repair most chat templates need) while keeping other top-level keys such as `met
 output is supported. The report still describes the input file, so the exit code of `--check`
 reflects what was read, not the cleaned copy.
 
+## Large files: `--streaming`
+
+For corpora too big to hold in memory, add `--streaming`:
+
+```bash
+jsonl-dataset-lint huge.jsonl.gz --streaming --check
+jsonl-dataset-lint huge.jsonl --streaming --fix-out clean.jsonl --fix-merge-roles
+```
+
+Streaming mode makes one pass over the file, line by line. Each line is parsed, validated and
+folded into counters, so the original record text never stays in memory:
+
+| What is kept | Cost |
+| --- | --- |
+| Record counters, schema mix, issues | O(1) per record / O(issues) |
+| Exact-duplicate index | one 20-byte SHA-1 per record |
+| MinHash signatures (near-dup on) | `--num-perm` x 8 bytes per record (512 B at the default 64) |
+| LSH band buckets | band keys plus the index lists built from them |
+| Length statistics | one counter per distinct character length, so percentiles stay exact |
+
+The report is the same as the in-memory mode (the test suite asserts the JSON output is
+identical), including exact nearest-rank percentiles, duplicate groups and leakage pairs.
+`--fix-out` adds a second streaming pass that re-reads the source and rewrites surviving lines
+one at a time; the cleaned file is byte-identical to the in-memory path.
+
+Limits specific to streaming:
+
+- Near-duplicate detection still keeps one MinHash signature per record and the band buckets
+  built from those signatures. Memory grows with the number of records (and with candidate
+  pairs on pathological files where thousands of rows share a prefix), just not with the size
+  of the records. `--no-near-dup` removes signatures and bands entirely.
+- `--fix-out` reads the file twice (analyse, then rewrite); a file that changes between the
+  two passes is not detected.
+- Blank lines are counted but not indexed, exactly as in the in-memory mode.
+
 ## Output and exit codes
 
 ```bash
@@ -171,9 +206,11 @@ following character n-gram and hide an otherwise obvious duplicate.
 - **Role alternation is a heuristic.** Consecutive `tool` turns, function-call payloads and
   provider-specific roles are left alone. `empty-turn` is an error by design for SFT; eval
   files with intentionally empty answers should be excluded before linting.
-- **Everything is loaded into memory.** That is fine for typical 10^5–10^6 short rows; split
-  multi-GB corpora first. Near-duplicate candidate generation can grow quadratically on
-  pathological files where thousands of rows share the same prefix.
+- **Large corpora need `--streaming`.** Without it every record is kept in memory (fine for
+  typical 10^5–10^6 short rows, not for multi-GB files). `--streaming` keeps counters,
+  digests and MinHash signatures instead of text; see the table above. Near-duplicate
+  candidate generation can still grow quadratically on pathological files where thousands of
+  rows share the same prefix.
 - **Record indices are 0-based**, physical line numbers are 1-based. Blank lines are counted
   but not indexed.
 - **`--fix-merge-roles` rewrites messages from the parsed turns**, so provider-specific

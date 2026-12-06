@@ -17,7 +17,7 @@ def test_default_run_exits_zero(tmp_path, capsys):
     path = write_jsonl(tmp_path / "train.jsonl", good_rows())
     assert main([str(path)]) == 0
     out = capsys.readouterr().out
-    assert "jsonl-dataset-lint 0.1.0" in out
+    assert "jsonl-dataset-lint 0.1.1" in out
 
 
 def test_check_fails_on_errors(tmp_path, capsys):
@@ -124,7 +124,7 @@ def test_version_exits_zero(capsys):
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
     assert exc.value.code == 0
-    assert "0.1.0" in capsys.readouterr().out
+    assert "0.1.1" in capsys.readouterr().out
 
 
 def test_quiet_suppresses_table(tmp_path, capsys):

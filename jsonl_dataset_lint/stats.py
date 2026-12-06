@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .textutil import estimate_tokens
 
@@ -65,6 +65,65 @@ class LengthSummary:
                 "total": self.est_total_tokens,
             },
         }
+
+
+@dataclass
+class LengthHistogram:
+    """Exact streaming length statistics: a count per distinct length.
+
+    A multi-GB corpus has many records but few distinct character lengths, so a dict of
+    ``length -> count`` gives the same nearest-rank percentiles as sorting every value while
+    using memory proportional to the number of distinct lengths.
+    """
+
+    count: int = 0
+    total_chars: int = 0
+    min_chars: int | None = None
+    max_chars: int = 0
+    buckets: dict[int, int] = field(default_factory=dict)
+
+    def add(self, length: int) -> None:
+        self.count += 1
+        self.total_chars += length
+        if self.min_chars is None or length < self.min_chars:
+            self.min_chars = length
+        if length > self.max_chars:
+            self.max_chars = length
+        self.buckets[length] = self.buckets.get(length, 0) + 1
+
+    def value_at_rank(self, rank: int) -> int:
+        """Value at a 0-based position in the sorted sequence."""
+        remaining = rank
+        for length in sorted(self.buckets):
+            remaining -= self.buckets[length]
+            if remaining < 0:
+                return length
+        return self.max_chars
+
+    def _percentile(self, pct: float) -> int:
+        if not self.count:
+            return 0
+        if pct <= 0:
+            return self.min_chars or 0
+        if pct >= 100:
+            return self.max_chars
+        rank = math.ceil(pct / 100 * self.count) - 1
+        rank = max(0, min(rank, self.count - 1))
+        return self.value_at_rank(rank)
+
+    def summary(self) -> LengthSummary:
+        if not self.count:
+            return LengthSummary()
+        return LengthSummary(
+            count=self.count,
+            total_chars=self.total_chars,
+            mean_chars=self.total_chars / self.count,
+            min_chars=self.min_chars or 0,
+            p50_chars=self._percentile(50),
+            p95_chars=self._percentile(95),
+            p99_chars=self._percentile(99),
+            max_chars=self.max_chars,
+        )
 
 
 def summarize_lengths(texts: list[str]) -> LengthSummary:

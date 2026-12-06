@@ -10,8 +10,13 @@ def normalize_text(text: str) -> str:
     return " ".join(text.lower().split())
 
 
+def text_digest_bytes(text: str) -> bytes:
+    """Raw SHA-1 of the normalised text (20 bytes, half the size of the hex form)."""
+    return hashlib.sha1(normalize_text(text).encode("utf-8")).digest()
+
+
 def text_digest(text: str) -> str:
-    return hashlib.sha1(normalize_text(text).encode("utf-8")).hexdigest()
+    return text_digest_bytes(text).hex()
 
 
 def char_shingles(text: str, size: int = 5) -> set[int]:

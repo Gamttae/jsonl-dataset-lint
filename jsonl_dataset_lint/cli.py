@@ -7,7 +7,7 @@ import sys
 
 from . import __version__
 from .analyze import AnalysisOptions, analyze
-from .fix import build_fixed_records, write_jsonl
+from .fix import build_fixed_records, write_fixed_streaming, write_jsonl
 from .reader import DatasetReadError
 from .report import render_json, render_markdown, render_table
 from .schemas import SCHEMAS
@@ -26,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  jsonl-dataset-lint train.jsonl --val val.jsonl --check\n"
             "  jsonl-dataset-lint data.jsonl.gz --format json > report.json\n"
             "  jsonl-dataset-lint data.jsonl --fix-out clean.jsonl --fix-merge-roles\n"
+            "  jsonl-dataset-lint huge.jsonl.gz --streaming --check\n"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -88,6 +89,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="maximum issues shown in table/markdown output (default: 50)",
     )
     parser.add_argument(
+        "--streaming",
+        action="store_true",
+        help=(
+            "single-pass mode for multi-GB files: validate and hash one line at a time "
+            "without keeping the records in memory"
+        ),
+    )
+    parser.add_argument(
         "--check",
         action="store_true",
         help="CI gate: exit 1 when errors, duplicates or train/val leakage are found",
@@ -146,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
         num_perm=args.num_perm,
     )
     try:
-        result = analyze(args.datasets, args.val, options)
+        result = analyze(args.datasets, args.val, options, streaming=args.streaming)
     except DatasetReadError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -159,12 +168,21 @@ def main(argv: list[str] | None = None) -> int:
                 drop.update(pair.val_index for pair in leak.pairs)
             if target.label == train_label:
                 drop.update(pair.train_index for pair in leak.pairs)
-        fixed, summary = build_fixed_records(
-            target, merge_roles=args.fix_merge_roles, drop_indices=drop
-        )
         try:
-            write_jsonl(fixed, args.fix_out)
-        except OSError as exc:
+            if args.streaming:
+                summary = write_fixed_streaming(
+                    target,
+                    args.fix_out,
+                    merge_roles=args.fix_merge_roles,
+                    drop_indices=drop,
+                    schema=args.schema,
+                )
+            else:
+                fixed, summary = build_fixed_records(
+                    target, merge_roles=args.fix_merge_roles, drop_indices=drop
+                )
+                write_jsonl(fixed, args.fix_out)
+        except (OSError, DatasetReadError) as exc:
             print(f"error: cannot write {args.fix_out}: {exc}", file=sys.stderr)
             return 2
         if not args.quiet:

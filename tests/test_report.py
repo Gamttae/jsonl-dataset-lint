@@ -74,7 +74,7 @@ def test_markdown_escapes_pipes(tmp_path):
 def test_json_is_valid_json(tmp_path):
     payload = json.loads(render_json(setup_result(tmp_path), gate_checked=True))
     assert payload["tool"] == "jsonl-dataset-lint"
-    assert payload["version"] == "0.1.0"
+    assert payload["version"] == "0.1.1"
     assert payload["gate"]["failed"] is True
 
 

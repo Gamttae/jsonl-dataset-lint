@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "jsonl-dataset-lint"
-version = "0.1.0"
+version = "0.1.1"
 description = "Zero-dependency linter for LLM fine-tuning and eval JSONL datasets: schema, empty turns, role alternation, duplicates, train/val leakage, length percentiles"
 readme = "README.md"
 requires-python = ">=3.9"
