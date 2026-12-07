@@ -9,7 +9,7 @@ No dependencies, no API key, no network. Python 3.9+.
 
 ```console
 $ jsonl-dataset-lint examples/train.jsonl --val examples/val.jsonl --check
-jsonl-dataset-lint 0.1.1
+jsonl-dataset-lint 0.1.2
 
 Datasets
   dataset          records  valid  invalid  schemas
@@ -164,6 +164,73 @@ Limits specific to streaming:
 - `--fix-out` reads the file twice (analyse, then rewrite); a file that changes between the
   two passes is not detected.
 - Blank lines are counted but not indexed, exactly as in the in-memory mode.
+
+## Performance and benchmarks
+
+Measured on one Linux x86-64 VM (Intel Xeon Platinum 8488C, 2 vCPU, 1.5 GiB RAM,
+CPython 3.12.16), 2026-12-07. The corpus is synthetic OpenAI-messages JSONL
+(system prompt + 1–3 user/assistant pairs, ~770 bytes per row): 7.7 MiB for 10,000 rows,
+38.5 MiB for 50,000, 77.0 MiB for 100,000. Every configuration ran in a fresh process;
+seconds are wall clock, peak RSS is the process high-water mark (`VmHWM`, including the
+~25 MiB CPython baseline). Reproduce with:
+
+```bash
+python scripts/bench_streaming.py --rows 10000 50000 100000 --out benchmarks/streaming.json
+```
+
+| rows | mode | near-dup | seconds | rows/s | peak RSS |
+| ---: | --- | :---: | ---: | ---: | ---: |
+| 10,000 | in-memory | no | 0.36 | 28,078 | 66.1 MiB |
+| 10,000 | in-memory/minhash | yes | 16.09 | 622 | 113.4 MiB |
+| 10,000 | streaming | no | 0.28 | 35,914 | 25.8 MiB |
+| 10,000 | streaming/minhash | yes | 16.13 | 620 | 72.2 MiB |
+| 50,000 | in-memory | no | 2.70 | 18,525 | 245.3 MiB |
+| 50,000 | in-memory/minhash | yes | 80.87 | 618 | 501.8 MiB |
+| 50,000 | streaming | no | 1.45 | 34,456 | 39.5 MiB |
+| 50,000 | streaming/minhash | yes | 80.77 | 619 | 294.3 MiB |
+| 100,000 | in-memory | no | 6.25 | 16,005 | 467.9 MiB |
+| 100,000 | in-memory/minhash | yes | 166.92 | 599 | 985.0 MiB |
+| 100,000 | streaming | no | 2.87 | 34,794 | 53.8 MiB |
+| 100,000 | streaming/minhash | yes | 163.76 | 611 | 567.6 MiB |
+
+`tracemalloc` peaks on the same corpus (Python heap only, separate traced run):
+
+| rows | mode | tracemalloc peak |
+| ---: | --- | ---: |
+| 10,000 | in-memory | 41.9 MiB |
+| 10,000 | in-memory/minhash | 83.6 MiB |
+| 10,000 | streaming | 3.3 MiB |
+| 10,000 | streaming/minhash | 43.7 MiB |
+| 50,000 | in-memory | 210.9 MiB |
+| 50,000 | streaming | 14.6 MiB |
+| 100,000 | in-memory | 421.7 MiB |
+| 100,000 | streaming | 28.2 MiB |
+
+The 50,000 and 100,000 tracemalloc rows come from the same script run with
+`--configs in-memory,streaming --trace-rows 50000` (then `--trace-rows 100000`), because
+tracing all four configurations at those sizes takes too long.
+
+What the numbers say:
+
+- **`--streaming` alone is flat in memory and faster.** Without near-duplicate search it
+  holds 26–54 MiB at every size while the in-memory mode climbs 66 → 245 → 468 MiB; at
+  100,000 rows that is 8.7x less memory and 2.2x less wall time (fewer allocations, not
+  less I/O).
+- **MinHash 64 permutations is the bottleneck, not streaming.** Turning near-duplicates on
+  drops throughput from ~35,000 rows/s to ~600 rows/s in both modes (100,000 rows:
+  2.9 s → 164 s). The time is almost entirely shingle hashing and 64 permutations per row.
+- **Streaming still pays off with MinHash, but less.** Signatures and LSH buckets dominate,
+  so the gain is 985 → 568 MiB at 100,000 rows (1.7x) rather than 8.7x. Use
+  `--no-near-dup` or a smaller `--num-perm` when the corpus is huge.
+- **tracemalloc confirms the mechanism.** At 100,000 rows the Python heap peaks at 422 MiB
+  in-memory vs 28 MiB streaming; with MinHash at 10,000 rows it is 84 vs 44 MiB, the
+  difference being the 512-byte signature per record that streaming keeps on purpose.
+
+Benchmark caveats: one machine, one corpus shape, CPython only; expect ±5–10% run-to-run
+variance. Peak RSS includes the interpreter baseline and the allocator's retained arenas, so
+it is larger than the tracemalloc number. tracemalloc was not run on the 50k/100k MinHash
+configurations because its allocation tracing pushed those runs past a five-minute cap; the
+RSS column still covers them. `benchmarks/streaming.json` holds the raw measurements.
 
 ## Output and exit codes
 
